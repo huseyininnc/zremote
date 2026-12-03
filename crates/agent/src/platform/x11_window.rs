@@ -65,6 +65,21 @@ pub struct X11Window {
     mapped: bool,
     scroll_rest: (f32, f32),
     scratch_keycode: Option<u8>,
+    /// Menus and tooltips over the window. They are separate override-redirect
+    /// windows, so they are not in the window's pixmap and get drawn on top of it.
+    popups: Vec<Popup>,
+}
+
+struct Popup {
+    window: Window,
+    x: i32,
+    y: i32,
+    width: u16,
+    height: u16,
+    /// 32 for ARGB windows (GTK menus with shadows), which are blended.
+    depth: u8,
+    pixmap: Pixmap,
+    damage: damage::Damage,
 }
 
 struct Capture {
@@ -103,6 +118,11 @@ impl X11Window {
             window,
             &ChangeWindowAttributesAux::new().event_mask(EventMask::STRUCTURE_NOTIFY),
         )?;
+        // Map and configure events of top-level windows, to see menus open.
+        conn.change_window_attributes(
+            root,
+            &ChangeWindowAttributesAux::new().event_mask(EventMask::SUBSTRUCTURE_NOTIFY),
+        )?;
 
         let mut this = Self {
             conn,
@@ -117,6 +137,7 @@ impl X11Window {
             mapped: true,
             scroll_rest: (0.0, 0.0),
             scratch_keycode: None,
+            popups: Vec::new(),
         };
         this.bring_to_phone(view_width, view_height)?;
         Ok(this)
@@ -202,8 +223,10 @@ impl X11Window {
             view_width.max(1),
             view_height.max(1),
         );
-        let x = ax + el as i32 + (aw.saturating_sub(el + er) - width) as i32 / 2;
-        let y = ay + et as i32 + (ah.saturating_sub(et + eb) - height) as i32 / 2;
+        // Bottom-right corner of the work area: menus that would run past the screen
+        // edge open towards the inside of the window, so they are not cut off on the phone.
+        let x = ax + (aw.saturating_sub(er + width)) as i32;
+        let y = ay + (ah.saturating_sub(eb + height)) as i32;
         self.move_resize(x, y, width, height)?;
         self.client_message(
             self.window,
@@ -352,7 +375,123 @@ impl X11Window {
         Ok(())
     }
 
+    fn track_popup(&mut self, window: Window) -> Result<()> {
+        if self.capture.is_none() || self.popups.iter().any(|p| p.window == window) {
+            return Ok(());
+        }
+        let Ok(g) = self.conn.get_geometry(window)?.reply() else {
+            return Ok(());
+        };
+        let (x, y) = (i32::from(g.x), i32::from(g.y));
+        let (wx, wy) = self.origin()?;
+        let overlaps = x < wx + self.width as i32
+            && y < wy + self.height as i32
+            && x + i32::from(g.width) > wx
+            && y + i32::from(g.height) > wy;
+        if !overlaps {
+            return Ok(());
+        }
+        self.conn
+            .composite_redirect_window(window, composite::Redirect::AUTOMATIC)?;
+        let pixmap = self.conn.generate_id()?;
+        self.conn.composite_name_window_pixmap(window, pixmap)?;
+        let damage = self.conn.generate_id()?;
+        self.conn
+            .damage_create(damage, window, damage::ReportLevel::NON_EMPTY)?;
+        // A popup closed before these arrive leaves an error event, logged in poll_events.
+        self.conn.flush()?;
+        tracing::debug!(
+            popup = format_args!("{window:#x}"),
+            x,
+            y,
+            w = g.width,
+            h = g.height,
+            "popup over window"
+        );
+        self.popups.push(Popup {
+            window,
+            x,
+            y,
+            width: g.width,
+            height: g.height,
+            depth: g.depth,
+            pixmap,
+            damage,
+        });
+        Ok(())
+    }
+
+    fn drop_popup(&mut self, window: Window, destroyed: bool) -> Result<bool> {
+        let Some(i) = self.popups.iter().position(|p| p.window == window) else {
+            return Ok(false);
+        };
+        let p = self.popups.swap_remove(i);
+        self.conn.free_pixmap(p.pixmap)?;
+        if !destroyed {
+            self.conn.damage_destroy(p.damage)?;
+            self.conn
+                .composite_unredirect_window(p.window, composite::Redirect::AUTOMATIC)?;
+        }
+        Ok(true)
+    }
+
+    fn origin(&self) -> Result<(i32, i32)> {
+        let t = self
+            .conn
+            .translate_coordinates(self.window, self.root, 0, 0)?
+            .reply()?;
+        Ok((t.dst_x.into(), t.dst_y.into()))
+    }
+
+    /// Draws open popups onto a frame of the window (32 bits per pixel, BGRX).
+    fn draw_popups(&mut self, frame: &mut [u8]) -> Result<()> {
+        let (w, h) = (self.width as i32, self.height as i32);
+        if self.popups.is_empty() || frame.len() != (w * h * 4) as usize {
+            return Ok(());
+        }
+        let (wx, wy) = self.origin()?;
+        for p in &self.popups {
+            let Ok(image) = self
+                .conn
+                .get_image(ImageFormat::Z_PIXMAP, p.pixmap, 0, 0, p.width, p.height, !0)?
+                .reply()
+            else {
+                continue;
+            };
+            self.conn
+                .damage_subtract(p.damage, x11rb::NONE, x11rb::NONE)?;
+            let pw = i32::from(p.width);
+            if image.data.len() != (pw * i32::from(p.height) * 4) as usize {
+                continue;
+            }
+            let (ox, oy) = (p.x - wx, p.y - wy);
+            let (x0, x1) = (ox.max(0), (ox + pw).min(w));
+            let (y0, y1) = (oy.max(0), (oy + i32::from(p.height)).min(h));
+            if x0 >= x1 || y0 >= y1 {
+                continue;
+            }
+            for y in y0..y1 {
+                let src_row = ((y - oy) * pw + (x0 - ox)) as usize * 4;
+                let dst_row = (y * w + x0) as usize * 4;
+                let n = (x1 - x0) as usize * 4;
+                let src = &image.data[src_row..src_row + n];
+                let dst = &mut frame[dst_row..dst_row + n];
+                if p.depth == 32 {
+                    blend_premultiplied(dst, src);
+                } else {
+                    dst.copy_from_slice(src);
+                }
+            }
+        }
+        self.conn.flush()?;
+        Ok(())
+    }
+
     fn release(&mut self) -> Result<()> {
+        while let Some(p) = self.popups.first() {
+            let window = p.window;
+            self.drop_popup(window, false)?;
+        }
         if let Some(c) = self.capture.take() {
             self.conn.damage_destroy(c.damage)?;
             self.conn.free_pixmap(c.pixmap)?;
@@ -383,6 +522,35 @@ impl WindowSession for X11Window {
         while let Some(event) = self.conn.poll_for_event()? {
             tracing::trace!(?event, "window event");
             match event {
+                Event::MapNotify(e) if e.event == self.root && e.override_redirect => {
+                    self.track_popup(e.window)?;
+                }
+                Event::UnmapNotify(e) if e.event == self.root => {
+                    if self.drop_popup(e.window, false)? && !out.contains(&WindowEvent::Damaged) {
+                        out.push(WindowEvent::Damaged);
+                    }
+                }
+                Event::DestroyNotify(e) if e.event == self.root => {
+                    if self.drop_popup(e.window, true)? && !out.contains(&WindowEvent::Damaged) {
+                        out.push(WindowEvent::Damaged);
+                    }
+                }
+                Event::ConfigureNotify(e) if e.event == self.root => {
+                    if let Some(p) = self.popups.iter_mut().find(|p| p.window == e.window) {
+                        p.x = e.x.into();
+                        p.y = e.y.into();
+                        if (p.width, p.height) != (e.width, e.height) {
+                            p.width = e.width;
+                            p.height = e.height;
+                            self.conn.free_pixmap(p.pixmap)?;
+                            p.pixmap = self.conn.generate_id()?;
+                            self.conn.composite_name_window_pixmap(p.window, p.pixmap)?;
+                        }
+                        if !out.contains(&WindowEvent::Damaged) {
+                            out.push(WindowEvent::Damaged);
+                        }
+                    }
+                }
                 Event::DamageNotify(_) => {
                     if !out.contains(&WindowEvent::Damaged) {
                         out.push(WindowEvent::Damaged);
@@ -442,7 +610,9 @@ impl WindowSession for X11Window {
         // poll_for_event does not flush; without this the subtract never reaches the
         // server and no further DamageNotify arrives.
         self.conn.flush()?;
-        Ok(image.data)
+        let mut frame = image.data;
+        self.draw_popups(&mut frame)?;
+        Ok(frame)
     }
 
     fn inject(&mut self, event: &InputEvent) -> Result<()> {
@@ -586,6 +756,21 @@ impl Drop for X11Window {
     }
 }
 
+/// `dst = src + dst * (1 - src_alpha)` for premultiplied BGRA rows; dst stays opaque.
+fn blend_premultiplied(dst: &mut [u8], src: &[u8]) {
+    for (d, s) in dst
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(src.as_chunks::<4>().0)
+    {
+        let keep = 255 - u16::from(s[3]);
+        for i in 0..3 {
+            d[i] = (u16::from(s[i]) + (u16::from(d[i]) * keep + 127) / 255).min(255) as u8;
+        }
+    }
+}
+
 fn prop32(conn: &RustConnection, window: Window, prop: Atom) -> Result<Vec<u32>> {
     match conn
         .get_property(false, window, prop, AtomEnum::ANY, 0, 1024)?
@@ -613,7 +798,18 @@ fn fit(max_w: u32, max_h: u32, view_w: u32, view_h: u32) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::fit;
+    use super::{blend_premultiplied, fit};
+
+    #[test]
+    fn blend_keeps_opaque_and_mixes_shadow() {
+        let mut dst = [200, 100, 50, 0, 200, 100, 50, 0, 200, 100, 50, 0];
+        // Opaque white, fully transparent, half-transparent black shadow.
+        let src = [255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 128];
+        blend_premultiplied(&mut dst, &src);
+        assert_eq!(&dst[0..3], &[255, 255, 255]);
+        assert_eq!(&dst[4..7], &[200, 100, 50]);
+        assert_eq!(&dst[8..11], &[100, 50, 25]);
+    }
 
     #[test]
     fn fit_keeps_aspect_inside_area() {
