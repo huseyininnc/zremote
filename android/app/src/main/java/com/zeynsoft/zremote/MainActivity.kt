@@ -31,13 +31,25 @@ class MainActivity : ComponentActivity() {
                     )
                     return@ZremoteTheme
                 }
+                val showApps by model.showApps.collectAsStateWithLifecycle()
+                val apps by model.apps.collectAsStateWithLifecycle()
+                val notice by model.notice.collectAsStateWithLifecycle()
                 when (val s = screen) {
                     is Screen.Pairing -> PairingScreen(message = s.message, onPair = model::pair)
-                    is Screen.Desktop -> DesktopScreen(
+                    is Screen.Desktop -> if (showApps) AppsScreen(
+                        hostName = s.state?.hostName ?: s.address,
+                        apps = apps,
+                        icons = model.appIcons,
+                        onLaunch = { app -> model.launch(app, displayWidth(), displayHeight()) },
+                        onBack = { model.showApps(false) },
+                    ) else DesktopScreen(
                         screen = s,
                         icons = model.icons,
                         onUnpair = { model.unpair() },
                         onOpen = { w -> model.openWindow(w, displayWidth(), displayHeight()) },
+                        onApps = { model.showApps(true) },
+                        notice = notice,
+                        onNoticeShown = model::noticeShown,
                     )
                 }
             }

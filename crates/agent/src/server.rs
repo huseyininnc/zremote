@@ -253,8 +253,11 @@ async fn handle_client(shared: &Shared, conn: Connection) -> Result<()> {
     // When the open window was asked for, until its first frame goes out.
     let mut opened_at: Option<std::time::Instant> = None;
     let started = std::time::Instant::now();
+    // Answers to app requests, produced on blocking threads.
+    let (app_tx, mut app_rx) = tokio::sync::mpsc::channel::<ServerMsg>(64);
     loop {
         tokio::select! {
+            Some(msg) = app_rx.recv() => write_msg(&mut send, &msg).await?,
             event = events.recv() => match event {
                 Ok(event) => write_msg(&mut send, &ServerMsg::Event(event)).await?,
                 Err(broadcast::error::RecvError::Lagged(n)) => {
@@ -287,6 +290,41 @@ async fn handle_client(shared: &Shared, conn: Connection) -> Result<()> {
                     }
                 }
                 Some(ClientMsg::Hello { .. }) => tracing::debug!("ignoring repeated hello"),
+                Some(ClientMsg::ListApps) => {
+                    let tx = app_tx.clone();
+                    tokio::task::spawn_blocking(move || {
+                        let apps = crate::apps::scan();
+                        let entries = apps.iter().map(|a| a.entry.clone()).collect();
+                        if tx.blocking_send(ServerMsg::Apps(entries)).is_err() {
+                            return;
+                        }
+                        for app in &apps {
+                            if let Some(png) = crate::apps::icon_png(app) {
+                                let msg = ServerMsg::AppIcon { id: app.entry.id.clone(), png };
+                                if tx.blocking_send(msg).is_err() {
+                                    return;
+                                }
+                            }
+                        }
+                    });
+                }
+                Some(ClientMsg::LaunchApp { id }) => {
+                    let tx = app_tx.clone();
+                    tokio::task::spawn_blocking(move || {
+                        let result = crate::apps::scan()
+                            .into_iter()
+                            .find(|a| a.entry.id == id)
+                            .context("no such application")
+                            .and_then(|app| {
+                                tracing::info!(app = app.entry.name, "launching");
+                                crate::apps::launch(&app)
+                            });
+                        if let Err(e) = result {
+                            tracing::warn!(app = id, "launch failed: {e:#}");
+                            let _ = tx.blocking_send(ServerMsg::LaunchFailed { id, reason: format!("{e:#}") });
+                        }
+                    });
+                }
             },
             Some((seq, out)) = video_rx.recv() => {
                 if window.as_ref().map(|w| w.seq) != Some(seq) {

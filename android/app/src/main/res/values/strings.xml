@@ -39,4 +39,12 @@
     <string name="switch_window">Switch window</string>
     <string name="no_other_windows">No other windows are open</string>
     <string name="window_ended">Window closed: %1$s</string>
+    <string name="apps">Apps</string>
+    <string name="apps_title">Apps on %1$s</string>
+    <string name="apps_search_hint">Search apps</string>
+    <string name="apps_none">No apps match “%1$s”</string>
+    <string name="apps_back">Back to windows</string>
+    <string name="launching">Opening %1$s…</string>
+    <string name="launch_failed">Couldn’t open %1$s: %2$s</string>
+    <string name="launch_no_window">%1$s is starting. Its window will show up in the list.</string>
 </resources>

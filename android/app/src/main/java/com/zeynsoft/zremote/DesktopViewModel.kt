@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.graphics.ImageBitmap
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.update
 import uniffi.zremote_mobile.DesktopListener
 import uniffi.zremote_mobile.DesktopState
 import uniffi.zremote_mobile.DisconnectKind
+import uniffi.zremote_mobile.RemoteApp
 import uniffi.zremote_mobile.RemoteInput
 import uniffi.zremote_mobile.RemoteWindow
 import uniffi.zremote_mobile.Session
@@ -47,6 +49,16 @@ sealed interface Screen {
     ) : Screen
 }
 
+/** An app started from the phone whose window has not shown up yet. */
+private data class PendingLaunch(
+    val app: RemoteApp,
+    val knownWindows: Set<ULong>,
+    val activeBefore: ULong?,
+    val startedAt: Long,
+    val viewWidth: Int,
+    val viewHeight: Int,
+)
+
 class DesktopViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("pairing", Context.MODE_PRIVATE)
     private val _screen = MutableStateFlow<Screen>(Screen.Pairing())
@@ -60,6 +72,20 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
     val icons = mutableStateMapOf<ULong, ImageBitmap>()
 
     private var session: Session? = null
+
+    /** The computer's applications; null until the first answer arrives. */
+    private val _apps = MutableStateFlow<List<RemoteApp>?>(null)
+    val apps: StateFlow<List<RemoteApp>?> = _apps.asStateFlow()
+    val appIcons = mutableStateMapOf<String, ImageBitmap>()
+
+    private val _showApps = MutableStateFlow(false)
+    val showApps: StateFlow<Boolean> = _showApps.asStateFlow()
+
+    /** One-shot message for a snackbar; the screen clears it once shown. */
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+
+    private var pending: PendingLaunch? = null
 
     /** Window ids opened on the phone, newest first. */
     private val recent = mutableListOf<ULong>()
@@ -100,6 +126,7 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
                     if (s is Screen.Desktop) s.copy(state = state, problem = null) else s
                 }
                 icons.keys.retainAll(state.windows.map { it.id }.toSet())
+                pending?.let { openLaunched(it, state) }
             }.let {}
 
             override fun onIcon(windowId: ULong, png: ByteArray) {
@@ -124,6 +151,20 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
                 _viewing.update { v -> if (v?.windowId == windowId) v.copy(ended = reason) else v }
             }.let {}
 
+            override fun onApps(apps: List<RemoteApp>) = main.post { _apps.value = apps }.let {}
+
+            override fun onAppIcon(appId: String, png: ByteArray) {
+                val bitmap = BitmapFactory.decodeByteArray(png, 0, png.size)?.asImageBitmap() ?: return
+                main.post { appIcons[appId] = bitmap }
+            }
+
+            override fun onLaunchFailed(appId: String, reason: String) = main.post {
+                val p = pending ?: return@post
+                if (p.app.id != appId) return@post
+                pending = null
+                _notice.value = getApplication<Application>().getString(R.string.launch_failed, p.app.name, reason)
+            }.let {}
+
             override fun onDisconnected(kind: DisconnectKind, reason: String) = main.post {
                 val res = getApplication<Application>().resources
                 when (kind) {
@@ -142,6 +183,57 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
             _screen.value = Screen.Pairing(e.message)
             null
         }
+    }
+
+    fun showApps(show: Boolean) {
+        _showApps.value = show
+        // Ask every time: apps get installed and removed.
+        if (show) session?.listApps()
+    }
+
+    fun noticeShown() {
+        _notice.value = null
+    }
+
+    /** Starts [app] on the computer and opens its window here once it appears. */
+    fun launch(app: RemoteApp, viewWidth: Int, viewHeight: Int) {
+        val state = (screen.value as? Screen.Desktop)?.state ?: return
+        _showApps.value = false
+        val launch = PendingLaunch(
+            app,
+            state.windows.map { it.id }.toSet(),
+            state.activeWindow,
+            SystemClock.elapsedRealtime(),
+            viewWidth,
+            viewHeight,
+        )
+        pending = launch
+        _notice.value = getApplication<Application>().getString(R.string.launching, app.name)
+        session?.launchApp(app.id)
+        main.postDelayed({
+            if (pending === launch) {
+                pending = null
+                _notice.value = getApplication<Application>().getString(R.string.launch_no_window, app.name)
+            }
+        }, LAUNCH_TIMEOUT_MS)
+    }
+
+    /**
+     * A new window of the launched app opens; an app that was already running may only
+     * raise its existing window, so a newly focused window of that app counts too. After a
+     * few seconds any new window will do, for apps whose window class matches nothing.
+     */
+    private fun openLaunched(p: PendingLaunch, state: DesktopState) {
+        val ofApp = { w: RemoteWindow -> matchesApp(w.appId, p.app.windowClasses) }
+        val fresh = state.windows.filter { it.id !in p.knownWindows }
+        val elapsed = SystemClock.elapsedRealtime() - p.startedAt
+        val target = fresh.lastOrNull(ofApp)
+            ?: state.windows.firstOrNull { it.id == state.activeWindow && it.id != p.activeBefore && ofApp(it) }
+            ?: fresh.lastOrNull().takeIf { elapsed > ANY_WINDOW_AFTER_MS }
+            ?: return
+        pending = null
+        _notice.value = null
+        openWindow(target, p.viewWidth, p.viewHeight)
     }
 
     fun openWindow(window: RemoteWindow, viewWidth: Int, viewHeight: Int) {
@@ -198,6 +290,9 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun stop() {
         _viewing.value = null
+        _apps.value = null
+        appIcons.clear()
+        pending = null
         session?.stop()
         session?.destroy()
         session = null
@@ -215,5 +310,13 @@ class DesktopViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         const val KEY_URI = "uri"
+        const val LAUNCH_TIMEOUT_MS = 20_000L
+        const val ANY_WINDOW_AFTER_MS = 4_000L
     }
+}
+
+/** WM_CLASS values such as "Google-chrome" against the launcher's lowercase guesses. */
+internal fun matchesApp(appId: String, classes: List<String>): Boolean {
+    val id = appId.lowercase()
+    return id.isNotEmpty() && classes.any { c -> c == id || c.startsWith(id) || id.startsWith(c) }
 }

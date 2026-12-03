@@ -1,3 +1,4 @@
+mod apps;
 mod encoder;
 mod icon;
 mod platform;
@@ -28,6 +29,8 @@ enum Command {
     },
     /// Print desktop events as they happen.
     Watch,
+    /// Print the applications the phone can start, and whether each has an icon.
+    Apps,
     /// Bring a window to the phone layout for a few seconds, then put it back.
     Open {
         /// Window id as `list` prints it (hex with 0x, or decimal).
@@ -67,7 +70,11 @@ enum Command {
 fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info".into())
+                // Icon themes are full of SVGs that usvg and resvg warn about but draw fine.
+                .add_directive("usvg=error".parse().expect("valid directive"))
+                .add_directive("resvg=error".parse().expect("valid directive")),
         )
         .init();
 
@@ -112,6 +119,18 @@ fn main() -> Result<()> {
             view,
             out,
         } => capture_to_file(parse_window_id(&id)?, parse_size(&view)?, seconds, &out)?,
+        Command::Apps => {
+            for app in apps::scan() {
+                let icon = apps::icon_png(&app).map_or(0, |p| p.len());
+                println!(
+                    "{:<40} {:>6}  {}  [{}]",
+                    app.entry.name,
+                    icon,
+                    app.entry.id,
+                    app.entry.window_classes.join(", ")
+                );
+            }
+        }
         Command::List { icons } => {
             let mut source = platform::open()?;
             let snapshot = source.snapshot()?;

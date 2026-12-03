@@ -13,8 +13,8 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use zremote_core::{Identity, PairingCode, client_endpoint, connect, read_msg, write_msg};
 use zremote_proto::{
-    ClientMsg, DesktopEvent, InputEvent, Key, MouseButton, PROTOCOL_VERSION, ServerMsg, Snapshot,
-    VideoFrame,
+    AppEntry, ClientMsg, DesktopEvent, InputEvent, Key, MouseButton, PROTOCOL_VERSION, ServerMsg,
+    Snapshot, VideoFrame,
 };
 
 uniffi::setup_scaffolding!();
@@ -54,6 +54,27 @@ pub struct RemoteWindow {
     pub title: String,
     pub app_id: String,
     pub workspace: Option<u32>,
+}
+
+/// An application the computer can start.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RemoteApp {
+    pub id: String,
+    pub name: String,
+    pub comment: String,
+    /// Lowercase `RemoteWindow::app_id` values its windows are likely to have.
+    pub window_classes: Vec<String>,
+}
+
+impl From<AppEntry> for RemoteApp {
+    fn from(a: AppEntry) -> Self {
+        Self {
+            id: a.id,
+            name: a.name,
+            comment: a.comment,
+            window_classes: a.window_classes,
+        }
+    }
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -175,6 +196,10 @@ pub trait DesktopListener: Send + Sync {
     /// One H.264 access unit (Annex-B) of the current stream.
     fn on_video_frame(&self, data: Vec<u8>, keyframe: bool, pts_us: u64);
     fn on_stream_ended(&self, window_id: u64, reason: String);
+    /// Answer to `list_apps`, sorted by name; icons follow through `on_app_icon`.
+    fn on_apps(&self, apps: Vec<RemoteApp>);
+    fn on_app_icon(&self, app_id: String, png: Vec<u8>);
+    fn on_launch_failed(&self, app_id: String, reason: String);
 }
 
 #[uniffi::export]
@@ -244,6 +269,16 @@ impl Session {
     pub fn close_window(&self) {
         *self.open_window.lock().unwrap() = None;
         let _ = self.commands.send(ClientMsg::CloseWindow);
+    }
+
+    /// Asks the computer for its applications; the answer comes through `on_apps`.
+    pub fn list_apps(&self) {
+        let _ = self.commands.send(ClientMsg::ListApps);
+    }
+
+    /// Starts an application on the computer; its window then appears in `on_state`.
+    pub fn launch_app(&self, app_id: String) {
+        let _ = self.commands.send(ClientMsg::LaunchApp { id: app_id });
     }
 
     pub fn send_input(&self, input: RemoteInput) {
@@ -421,6 +456,11 @@ async fn stream_desktop(
                     ServerMsg::StreamEnded { id, reason } => listener.on_stream_ended(id, reason),
                     // Arrives as the header of each video stream instead.
                     ServerMsg::StreamStarted { .. } => {}
+                    ServerMsg::Apps(apps) => {
+                        listener.on_apps(apps.into_iter().map(RemoteApp::from).collect());
+                    }
+                    ServerMsg::AppIcon { id, png } => listener.on_app_icon(id, png),
+                    ServerMsg::LaunchFailed { id, reason } => listener.on_launch_failed(id, reason),
                 }
             }
             Some(cmd) = commands.recv() => write_msg(&mut send, &cmd).await?,
@@ -525,6 +565,9 @@ mod tests {
         fn on_stream_ended(&self, window_id: u64, _reason: String) {
             self.ended.lock().unwrap().push(window_id);
         }
+        fn on_apps(&self, _apps: Vec<RemoteApp>) {}
+        fn on_app_icon(&self, _app_id: String, _png: Vec<u8>) {}
+        fn on_launch_failed(&self, _app_id: String, _reason: String) {}
     }
 
     fn window(id: u64, title: &str) -> WindowInfo {

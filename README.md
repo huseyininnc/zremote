@@ -13,6 +13,7 @@ Remote desktop apps send the whole 1920×1080 screen and shrink it onto a 6-inch
 - Lists every workspace and window on the computer, with app icons, and keeps the list live as windows open, close and move.
 - Tap a window to open it. If it sits on another workspace, the agent moves it to the workspace the computer is showing, raises it and fits it to the phone. Turn the phone and the window is refitted to landscape.
 - Touch input: tap to click, drag to scroll, long press to right-click. Long press and then drag, or drag from the right edge, to hold the left button (text selection, scrollbars).
+- The Apps button lists the computer's installed desktop apps (from their `.desktop` files, with theme icons). Tap one and it starts on the computer; its window opens on the phone as soon as it appears. Terminal-only tools are left out.
 - Typing goes through a hidden text field, so the phone's own keyboard works, including autocorrect and other languages.
 - A switcher strip (the ⇄ button, or a two-finger swipe) jumps between recently used windows. Switching takes about 250 ms on a home network.
 - Video is H.264 from `ffmpeg`, using NVENC when there is an NVIDIA GPU and libx264 otherwise, decoded on the phone with MediaCodec.

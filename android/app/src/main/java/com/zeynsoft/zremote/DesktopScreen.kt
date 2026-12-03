@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.LinkOff
@@ -38,6 +39,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -83,15 +85,36 @@ fun DesktopScreen(
     icons: Map<ULong, ImageBitmap>,
     onUnpair: () -> Unit,
     onOpen: (RemoteWindow) -> Unit,
+    onApps: () -> Unit,
+    notice: String?,
+    onNoticeShown: () -> Unit,
 ) {
     val state = screen.state
     val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val snackbar = remember { SnackbarHostState() }
     val title = state?.hostName ?: screen.address
 
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            snackbar.currentSnackbarData?.dismiss()
+            onNoticeShown()
+            snackbar.showSnackbar(notice)
+        }
+    }
+
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         snackbarHost = { SnackbarHost(snackbar) },
+        floatingActionButton = {
+            if (state != null) {
+                ExtendedFloatingActionButton(
+                    onClick = onApps,
+                    icon = { Icon(Icons.Outlined.Apps, contentDescription = null) },
+                    text = { Text(stringResource(R.string.apps)) },
+                    expanded = scroll.state.collapsedFraction < 0.5f,
+                )
+            }
+        },
         topBar = {
             LargeTopAppBar(
                 title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -204,7 +227,7 @@ private fun DesktopContent(state: DesktopState, icons: Map<ULong, ImageBitmap>, 
             val sticky = windows.filter { it.workspace == null }
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
             ) {
                 val sections = if (page == 0) {
                     state.workspaces.map { ws -> ws to windows.filter { it.workspace == ws.index } }
@@ -239,7 +262,7 @@ private fun workspaceLabel(ws: RemoteWorkspace): String =
     if (ws.name.all { it.isDigit() }) stringResource(R.string.workspace_n, ws.name) else ws.name
 
 @Composable
-private fun SearchField(query: String, onChange: (String) -> Unit) {
+internal fun SearchField(query: String, onChange: (String) -> Unit, hint: String = stringResource(R.string.search_hint)) {
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -253,7 +276,7 @@ private fun SearchField(query: String, onChange: (String) -> Unit) {
             Box(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                 if (query.isEmpty()) {
                     Text(
-                        stringResource(R.string.search_hint),
+                        hint,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

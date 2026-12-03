@@ -37,4 +37,12 @@
     <string name="switch_window">Pencere değiştir</string>
     <string name="no_other_windows">Açık başka pencere yok</string>
     <string name="window_ended">Pencere kapandı: %1$s</string>
+    <string name="apps">Uygulamalar</string>
+    <string name="apps_title">%1$s uygulamaları</string>
+    <string name="apps_search_hint">Uygulama ara</string>
+    <string name="apps_none">“%1$s” ile eşleşen uygulama yok</string>
+    <string name="apps_back">Pencerelere dön</string>
+    <string name="launching">%1$s açılıyor…</string>
+    <string name="launch_failed">%1$s açılamadı: %2$s</string>
+    <string name="launch_no_window">%1$s başlatılıyor. Penceresi listede görünecek.</string>
 </resources>

@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Bumped on any incompatible change to the types below.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Largest frame either side accepts. Icons are the biggest payload in this phase.
 pub const MAX_FRAME_LEN: u32 = 4 * 1024 * 1024;
@@ -78,6 +78,23 @@ pub enum ClientMsg {
     /// Stop streaming and put the window back where it was.
     CloseWindow,
     Input(InputEvent),
+    /// Asks for the applications that can be started; answered by `Apps`, then `AppIcon`s.
+    ListApps,
+    /// Starts the application with this `AppEntry::id`.
+    LaunchApp {
+        id: String,
+    },
+}
+
+/// An application the computer can start (a desktop entry on Linux).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppEntry {
+    pub id: String,
+    pub name: String,
+    pub comment: String,
+    /// Lowercase names its windows are likely to carry as `WindowInfo::app_id`, so the
+    /// phone can recognize the window a launch opens.
+    pub window_classes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +170,16 @@ pub enum ServerMsg {
     },
     StreamEnded {
         id: WindowId,
+        reason: String,
+    },
+    /// Sorted by name.
+    Apps(Vec<AppEntry>),
+    AppIcon {
+        id: String,
+        png: Vec<u8>,
+    },
+    LaunchFailed {
+        id: String,
         reason: String,
     },
 }
@@ -262,6 +289,10 @@ mod tests {
             view_height: 2400,
         });
         roundtrip(ClientMsg::CloseWindow);
+        roundtrip(ClientMsg::ListApps);
+        roundtrip(ClientMsg::LaunchApp {
+            id: "firefox-esr.desktop".into(),
+        });
         for ev in [
             InputEvent::PointerMove { x: 0.5, y: 0.25 },
             InputEvent::Button {
@@ -280,6 +311,20 @@ mod tests {
 
     #[test]
     fn stream_messages_roundtrip() {
+        roundtrip(ServerMsg::Apps(vec![AppEntry {
+            id: "org.xfce.mousepad.desktop".into(),
+            name: "Mousepad".into(),
+            comment: "Simple text editor".into(),
+            window_classes: vec!["mousepad".into()],
+        }]));
+        roundtrip(ServerMsg::AppIcon {
+            id: "org.xfce.mousepad.desktop".into(),
+            png: vec![0x89, b'P', b'N', b'G'],
+        });
+        roundtrip(ServerMsg::LaunchFailed {
+            id: "gone.desktop".into(),
+            reason: "no such application".into(),
+        });
         roundtrip(ServerMsg::StreamStarted {
             id: 7,
             width: 470,
