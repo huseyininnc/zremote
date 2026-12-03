@@ -45,6 +45,7 @@ pub struct ServeOptions {
 }
 
 pub async fn serve(opts: ServeOptions) -> Result<()> {
+    crate::platform::warm_input();
     let identity = Identity::load_or_create(&opts.config_dir, "zremote-agent")?;
     let trust = TrustStore::load(opts.config_dir.join("trusted_devices"))?;
     let endpoint = zremote_core::server_endpoint(&identity, opts.bind)?;

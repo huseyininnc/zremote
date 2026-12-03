@@ -38,7 +38,7 @@ Closing restores geometry first, then the maximized or fullscreen state, then th
 
 Capture uses XComposite (`NameWindowPixmap`) and XDamage. A frame is grabbed only after damage, at most every 16 ms, and fed as raw BGRX into an `ffmpeg` child process. `encoder.rs` probes for `h264_nvenc` (preset p1, ultra-low-latency tune, CBR 8 Mbit/s, no B-frames) and falls back to `libx264` ultrafast/zerolatency at 6 Mbit/s.
 
-Input is injected with XTest. Before text or key events the agent gives the window focus, because XTest delivers keys to whichever window has focus.
+Input is injected with XTest, except scrolling: XTest can only press wheel buttons 4-7, and toolkits that read XInput2 scroll valuators (kitty among them) ignore those. When `/dev/uinput` is writable the agent creates a virtual device named "zremote wheel" and sends `REL_WHEEL`/`REL_WHEEL_HI_RES` events through it, at the pointer position XTest set. Before text or key events the agent gives the window focus, because XTest delivers keys to whichever window has focus.
 
 ## Phone
 

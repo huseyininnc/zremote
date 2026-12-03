@@ -478,6 +478,12 @@ impl WindowSession for X11Window {
                 let (mut rx, mut ry) = self.scroll_rest;
                 rx += dx;
                 ry += dy;
+                if let Some(wheel) = super::uinput::wheel() {
+                    let (cx, cy) = (rx.trunc(), ry.trunc());
+                    wheel.lock().unwrap().scroll(cx as i32, cy as i32)?;
+                    rx -= cx;
+                    ry -= cy;
+                }
                 while ry >= 1.0 {
                     self.tap_button(5)?;
                     ry -= 1.0;

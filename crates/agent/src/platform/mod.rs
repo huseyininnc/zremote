@@ -4,9 +4,18 @@ use anyhow::Result;
 use zremote_proto::{InputEvent, Snapshot, WindowId};
 
 #[cfg(target_os = "linux")]
+mod uinput;
+#[cfg(target_os = "linux")]
 mod x11;
 #[cfg(target_os = "linux")]
 mod x11_window;
+
+/// Prepares input devices ahead of the first window, so the first scroll is not lost
+/// while the desktop picks up a new device.
+pub fn warm_input() {
+    #[cfg(target_os = "linux")]
+    let _ = uinput::wheel();
+}
 
 /// What the last burst of desktop events touched, beyond what a new snapshot shows.
 #[derive(Debug, Default)]

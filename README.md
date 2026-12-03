@@ -52,11 +52,21 @@ Computer:
 - Linux with an X11 session and an EWMH window manager (tested on xfwm4).
 - `ffmpeg` in `PATH`, built with `h264_nvenc` or `libx264`.
 - [Tailscale](https://tailscale.com), or another network you pass with `--bind`.
+- Write access to `/dev/uinput` for scrolling (see below). Without it the agent scrolls with XTest wheel buttons, which kitty and some other apps ignore.
 - Rust 1.85 or newer (edition 2024).
 
 Phone:
 - Android 8.0 (API 26) or newer, arm64.
 - Google Play services, for the QR scanner.
+
+## Download
+
+Prebuilt files are on the [Releases](https://github.com/huseyininnc/zremote/releases) page:
+
+- `zremote-<version>.apk`: the Android app (arm64, Android 8.0+). Install it with `adb install` or open it on the phone and allow installs from that source.
+- `zremote-agent-<version>-linux-x86_64`: the agent. Copy it to `~/.local/bin/zremote-agent`, `chmod +x` it, and continue with the service and uinput steps below.
+
+Each release lists SHA-256 checksums in `SHA256SUMS`.
 
 ## Build and run the agent
 
@@ -93,6 +103,18 @@ WantedBy=default.target
 systemctl --user daemon-reload
 systemctl --user enable --now zremote-agent
 ```
+
+Scrolling goes through a virtual wheel on `/dev/uinput`, because XTest wheel clicks never reach apps that read XInput2 scroll events (kitty, and Claude Code running in it). Let the `input` group use it and add yourself to that group:
+
+```sh
+echo 'KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' \
+  | sudo tee /etc/udev/rules.d/60-zremote-uinput.rules
+echo uinput | sudo tee /etc/modules-load.d/uinput.conf
+sudo udevadm control --reload && sudo udevadm trigger --name-match=uinput
+sudo usermod -aG input "$USER"   # then log out and back in
+```
+
+The agent logs `scrolling through a uinput wheel` when it can use it.
 
 To pair another phone, stop the service and run `zremote-agent serve --pair` in a terminal once.
 
