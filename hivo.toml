@@ -1,0 +1,19 @@
+[[check]]
+name = "fmt"
+run = "cargo fmt --all --check"
+timeout_secs = 120
+
+[[check]]
+name = "clippy"
+run = "cargo clippy --workspace --all-targets -- -D warnings"
+timeout_secs = 1800
+
+[[check]]
+name = "test"
+run = "cargo test --workspace"
+timeout_secs = 1800
+
+[[merge]]
+path = "Cargo.lock"
+strategy = "main"
+regenerate = "cargo update --workspace"

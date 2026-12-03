@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pair_title">Bilgisayarını bağla</string>
+    <string name="pair_body">Bilgisayarındaki tüm workspace\'leri ve açık pencereleri Tailscale ağın üzerinden gör.</string>
+    <string name="pair_step_run">Bilgisayarda şunu çalıştır</string>
+    <string name="pair_step_scan">Ekrandaki QR kodu tara</string>
+    <string name="pair_scan">QR kodu tara</string>
+    <string name="pair_manual">Kodu elle gir</string>
+    <string name="pair_manual_title">Eşleştirme kodunu gir</string>
+    <string name="pair_manual_label">Eşleştirme kodu</string>
+    <string name="pair_connect">Bağlan</string>
+    <string name="cancel">İptal</string>
+    <string name="pair_scanner_unavailable">Tarayıcı açılamadı: %1$s</string>
+
+    <string name="status_connecting">%1$s adresine bağlanılıyor</string>
+    <string name="status_connected">Bağlı · %1$s</string>
+    <string name="status_reconnecting">Yeniden bağlanıyor</string>
+    <string name="not_paired">Bilgisayar bu telefonu artık tanımıyor. Yeniden eşleştir.</string>
+    <string name="version_mismatch">Uygulama ve agent sürümleri farklı: %1$s</string>
+
+    <string name="search_hint">Pencerelerde ara</string>
+    <string name="filter_all">Tümü</string>
+    <string name="workspace_n">Workspace %1$s</string>
+    <string name="workspace_current">Ekranda</string>
+    <string name="all_workspaces">Tüm workspace\'lerde</string>
+    <string name="focused">Odakta</string>
+    <string name="empty_workspace_title">Burada pencere yok</string>
+    <string name="empty_workspace_body">Bu workspace\'te açtığın pencereler burada görünür.</string>
+    <string name="no_results">“%1$s” ile eşleşen pencere yok</string>
+
+    <string name="more">Diğer seçenekler</string>
+    <string name="forget">Bilgisayarı unut</string>
+    <string name="forget_title">%1$s unutulsun mu?</string>
+    <string name="forget_body">Yeniden bağlanmak için yeni bir eşleştirme kodu taraman gerekecek.</string>
+    <string name="keyboard">Klavye</string>
+    <string name="close_window">Pencerelere dön</string>
+    <string name="switch_window">Pencere değiştir</string>
+    <string name="no_other_windows">Açık başka pencere yok</string>
+    <string name="window_ended">Pencere kapandı: %1$s</string>
+</resources>

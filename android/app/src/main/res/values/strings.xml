@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">zremote</string>
+
+    <string name="pair_title">Connect your computer</string>
+    <string name="pair_body">See every workspace and open window on your computer, over your Tailscale network.</string>
+    <string name="pair_step_run">On the computer, run</string>
+    <string name="pair_step_scan">Scan the QR code it shows</string>
+    <string name="pair_scan">Scan QR code</string>
+    <string name="pair_manual">Enter code manually</string>
+    <string name="pair_manual_title">Enter pairing code</string>
+    <string name="pair_manual_label">Pairing code</string>
+    <string name="pair_connect">Connect</string>
+    <string name="cancel">Cancel</string>
+    <string name="pair_scanner_unavailable">Scanner unavailable: %1$s</string>
+
+    <string name="status_connecting">Connecting to %1$s</string>
+    <string name="status_connected">Connected · %1$s</string>
+    <string name="status_reconnecting">Reconnecting</string>
+    <string name="not_paired">The computer no longer trusts this phone. Pair again.</string>
+    <string name="version_mismatch">App and agent versions differ: %1$s</string>
+
+    <string name="search_hint">Search windows</string>
+    <string name="filter_all">All</string>
+    <string name="workspace_n">Workspace %1$s</string>
+    <string name="workspace_current">On screen</string>
+    <string name="all_workspaces">On all workspaces</string>
+    <string name="focused">Focused</string>
+    <string name="empty_workspace_title">No windows here</string>
+    <string name="empty_workspace_body">Windows you open on this workspace show up here.</string>
+    <string name="no_results">No windows match “%1$s”</string>
+
+    <string name="more">More options</string>
+    <string name="forget">Forget computer</string>
+    <string name="forget_title">Forget %1$s?</string>
+    <string name="forget_body">You will need to scan a new pairing code to connect again.</string>
+    <string name="keyboard">Keyboard</string>
+    <string name="close_window">Back to windows</string>
+    <string name="switch_window">Switch window</string>
+    <string name="no_other_windows">No other windows are open</string>
+    <string name="window_ended">Window closed: %1$s</string>
+</resources>
